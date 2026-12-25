@@ -18,7 +18,7 @@ function gitDiff(spec: string): string {
 // Scans what would actually ship: staged changes for commits, unpushed
 // commits for pushes. Findings are reported masked (pattern name, count,
 // line indexes) so the block reason never leaks the private values.
-export function installPrivateScan(pi: ExtensionAPI): void {
+export function installPrivacyScan(pi: ExtensionAPI): void {
   pi.on("tool_call", async (event) => {
     const config = getConfig();
     if (!config.privacy.enabled) return;
