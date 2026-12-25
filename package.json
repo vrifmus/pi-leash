@@ -1,0 +1,23 @@
+{
+  "name": "pi-rules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pi coding agent extension: re-checks project instructions (AGENTS.md) before every turn; permission gate planned",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "pi",
+    "rules",
+    "instructions"
+  ],
+  "license": "MIT",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}
