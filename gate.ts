@@ -43,7 +43,7 @@ export function installGate(pi: ExtensionAPI): void {
 
   pi.on("tool_call", async (event) => {
     const config = getConfig();
-    if (!config.gate) return;
+    if (!config.gate.enabled) return;
     if (!isBash(event)) return;
     const command = normalize(String(event.input.command ?? ""));
     const now = Date.now();

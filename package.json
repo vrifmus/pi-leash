@@ -1,6 +1,6 @@
 {
   "name": "pi-rules",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Pi coding agent extension: re-checks project instructions (AGENTS.md) before every turn; permission gate planned",

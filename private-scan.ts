@@ -21,7 +21,7 @@ function gitDiff(spec: string): string {
 export function installPrivateScan(pi: ExtensionAPI): void {
   pi.on("tool_call", async (event) => {
     const config = getConfig();
-    if (!config.privateScan) return;
+    if (!config.privacy.enabled) return;
     if (event.toolName !== "bash" || typeof event.input !== "object" || event.input === null) return;
     const command = String((event.input as { command?: unknown }).command ?? "");
     if (!/\bgit\s+commit\b/.test(command) && !/\bgit\s+push\b/.test(command)) return;
@@ -36,7 +36,7 @@ export function installPrivateScan(pi: ExtensionAPI): void {
 
     const lines = diff.split("\n");
     const findings: string[] = [];
-    for (const pattern of config.privateScan.patterns) {
+    for (const pattern of config.privacy.patterns) {
       const hits: number[] = [];
       lines.forEach((line, index) => {
         if (line.startsWith("+") && line.includes(pattern)) hits.push(index);

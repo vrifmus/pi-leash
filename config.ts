@@ -3,20 +3,20 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export interface GateConfig {
+  enabled: boolean;
   block: string[];
   allow: string[];
 }
 
-export interface PrivateScanConfig {
+export interface PrivacyConfig {
+  enabled: boolean;
   patterns: string[];
 }
 
 export interface RulesConfig {
   reminder: boolean;
-  gate: boolean;
-  privateScan: boolean;
   gate: GateConfig;
-  privateScan: PrivateScanConfig;
+  privacy: PrivacyConfig;
 }
 
 const DEFAULT_BLOCK = [
@@ -35,17 +35,16 @@ const DEFAULT_PATTERNS = ["C:\\Users\\", "/home/", "@gmail.com", "ghp_", "sk-"];
 
 const DEFAULTS: RulesConfig = {
   reminder: true,
-  gate: true,
-  privateScan: true,
-  gate: { block: DEFAULT_BLOCK, allow: [] },
-  privateScan: { patterns: DEFAULT_PATTERNS },
+  gate: { enabled: true, block: DEFAULT_BLOCK, allow: [] },
+  privacy: { enabled: true, patterns: DEFAULT_PATTERNS },
 };
 
 let cache: { mtime: number; config: RulesConfig } | null = null;
 
+// Config lives next to the extension so the whole feature set stays in one place.
 export function configPath(): string {
   const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
-  return join(agentDir, "pi-rules.json");
+  return join(agentDir, "extensions", "pi-rules.json");
 }
 
 // Reloads only when the config file changes on disk, so toggles apply without reinstall.
@@ -65,7 +64,7 @@ export function getConfig(): RulesConfig {
       ...config,
       ...user,
       gate: { ...config.gate, ...user.gate },
-      privateScan: { ...config.privateScan, ...user.privateScan },
+      privacy: { ...config.privacy, ...user.privacy },
     };
   } catch {
     // Unreadable or malformed config: keep defaults.
