@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 
 export interface GateConfig {
   enabled: boolean;
@@ -39,7 +40,13 @@ const DEFAULTS: RulesConfig = {
   privacy: { enabled: true, patterns: DEFAULT_PATTERNS },
 };
 
-let cache: { mtime: number; config: RulesConfig } | null = null;
+interface CacheEntry {
+  globalMtime: number;
+  projectMtime: number;
+  config: RulesConfig;
+}
+
+let cache: CacheEntry | null = null;
 
 // Config lives next to the extension so the whole feature set stays in one place.
 export function configPath(): string {
@@ -47,28 +54,59 @@ export function configPath(): string {
   return join(agentDir, "extensions", "pi-rules.json");
 }
 
-// Reloads only when the config file changes on disk, so toggles apply without reinstall.
-export function getConfig(): RulesConfig {
-  const path = configPath();
-  let mtime = 0;
+// Project-local config next to the project's .pi directory. Allow-lists from
+// both scopes are unioned, so a project can widen the global gate without
+// rewriting the global file.
+export function projectConfigPath(cwd: string): string {
+  return join(cwd, CONFIG_DIR_NAME, "extensions", "pi-rules.json");
+}
+
+function mtimeOf(path: string): number {
   try {
-    mtime = statSync(path).mtimeMs;
+    return statSync(path).mtimeMs;
   } catch {
-    return DEFAULTS;
+    return 0;
   }
-  if (cache && cache.mtime === mtime) return cache.config;
-  let config: RulesConfig = structuredClone(DEFAULTS);
+}
+
+function readConfigFile(path: string): Partial<RulesConfig> | null {
   try {
-    const user = JSON.parse(readFileSync(path, "utf8")) as Partial<RulesConfig>;
+    return JSON.parse(readFileSync(path, "utf8")) as Partial<RulesConfig>;
+  } catch {
+    // Unreadable or malformed config: treat as absent.
+    return null;
+  }
+}
+
+// Reloads only when a config file changes on disk, so toggles apply without reinstall.
+export function getConfig(cwd?: string): RulesConfig {
+  const path = configPath();
+  const projectPath = cwd ? projectConfigPath(cwd) : undefined;
+  const globalMtime = mtimeOf(path);
+  const projectMtime = projectPath ? mtimeOf(projectPath) : 0;
+  if (cache && cache.globalMtime === globalMtime && cache.projectMtime === projectMtime) {
+    return cache.config;
+  }
+  let config: RulesConfig = structuredClone(DEFAULTS);
+  const global = readConfigFile(path);
+  if (global) {
     config = {
       ...config,
-      ...user,
-      gate: { ...config.gate, ...user.gate },
-      privacy: { ...config.privacy, ...user.privacy },
+      ...global,
+      gate: { ...config.gate, ...global.gate },
+      privacy: { ...config.privacy, ...global.privacy },
     };
-  } catch {
-    // Unreadable or malformed config: keep defaults.
   }
-  cache = { mtime, config };
+  const project = projectPath ? readConfigFile(projectPath) : null;
+  if (project) {
+    const allow = [...config.gate.allow, ...(project.gate?.allow ?? [])];
+    config = {
+      ...config,
+      ...project,
+      gate: { ...config.gate, ...project.gate, allow: [...new Set(allow)] },
+      privacy: { ...config.privacy, ...project.privacy },
+    };
+  }
+  cache = { globalMtime, projectMtime, config };
   return config;
 }

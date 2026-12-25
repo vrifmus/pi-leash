@@ -1,15 +1,13 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { getConfig } from "./config.ts";
+import { configPath, getConfig, projectConfigPath } from "./config.ts";
 
-const CONSENT_TTL_MS = 30 * 60 * 1000;
-
-// A user reply whose first word is an agreement releases pending blocked
-// commands for the session. First word only, to reduce false positives from
-// "да" buried inside an unrelated sentence.
-const AFFIRMATIVE = /^\s*(да|yes|ага|ок|ok|okay|согласен|согласна|подтверждаю|разрешаю|разреши|можно|конечно|хорошо|давай)\b/i;
-
-const pending = new Map<string, number>();
-const consented = new Map<string, number>();
+const MENU_ALLOW = "Разрешить";
+const MENU_ALLOWLIST = "Добавить в allow-лист…";
+const MENU_BLOCK = "Запретить";
+const SCOPE_PROJECT = "Для проекта";
+const SCOPE_GLOBAL = "Глобально";
 
 function normalize(command: string): string {
   return command.trim().replace(/\s+/g, " ");
@@ -20,45 +18,63 @@ function matches(command: string, patterns: string[]): boolean {
   return patterns.some((pattern) => lower.includes(pattern.toLowerCase()));
 }
 
-function prune(store: Map<string, number>, now: number): void {
-  for (const [key, expiry] of store) {
-    if (expiry <= now) store.delete(key);
+// Appends the command to gate.allow in the chosen config file, preserving the
+// rest of the file. getConfig() reloads by mtime, so later calls see it.
+function addToAllowList(command: string, path: string): void {
+  let data: Record<string, unknown> = {};
+  try {
+    data = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  } catch {
+    // Missing or malformed file: start fresh.
   }
+  const gate = (typeof data.gate === "object" && data.gate !== null ? data.gate : {}) as Record<string, unknown>;
+  const allow = Array.isArray(gate.allow) ? [...gate.allow] : [];
+  if (!allow.includes(command)) allow.push(command);
+  data.gate = { ...gate, allow };
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, "utf8");
 }
 
 export function installGate(pi: ExtensionAPI): void {
-  // A fresh affirmative user message converts pending blocked commands into
-  // session-wide consent, so the model can repeat the call and pass.
-  pi.on("before_agent_start", async (event) => {
-    if (event.messageType !== "user") return;
-    const prompt = typeof event.prompt === "string" ? event.prompt : "";
-    if (!AFFIRMATIVE.test(prompt)) return;
-    const now = Date.now();
-    prune(pending, now);
-    for (const command of pending.keys()) {
-      consented.set(command, now + CONSENT_TTL_MS);
-    }
-    pending.clear();
-  });
-
-  pi.on("tool_call", async (event) => {
-    const config = getConfig();
+  // Side-effect commands ask the user through a menu: one-time approval, or a
+  // durable allow-list entry scoped to the project or globally. Consent happens
+  // inside the call, so nothing has to survive between agent runs.
+  pi.on("tool_call", async (event, ctx) => {
+    const config = getConfig(ctx.cwd);
     if (!config.gate.enabled) return;
     if (!isBash(event)) return;
     const command = normalize(String(event.input.command ?? ""));
-    const now = Date.now();
-    prune(consented, now);
     if (matches(command, config.gate.allow)) return;
-    for (const granted of consented.keys()) {
-      if (granted === command || granted.includes(command) || command.includes(granted)) return;
-    }
     if (!matches(command, config.gate.block)) return;
-    pending.set(command, now + CONSENT_TTL_MS);
+
+    if (!ctx.hasUI) {
+      return {
+        block: true,
+        reason:
+          `pi-rules gate: side-effect command requires explicit user agreement, ` +
+          `but this run has no UI for a confirmation menu. Re-run it in the TUI, ` +
+          `or add the command to gate.allow. Command: ${command}`,
+      };
+    }
+
+    const choice = await ctx.ui.select(
+      `pi-rules gate: side-effect command\n\n  ${command}\n\nAllow?`,
+      [MENU_ALLOW, MENU_ALLOWLIST, MENU_BLOCK],
+      { blockedKind: "permission" },
+    );
+    if (choice === MENU_ALLOW) return;
+    if (choice === MENU_ALLOWLIST) {
+      const scope = await ctx.ui.select("Add this pattern to gate.allow:", [SCOPE_PROJECT, SCOPE_GLOBAL], {
+        blockedKind: "permission",
+      });
+      if (scope === SCOPE_PROJECT || scope === SCOPE_GLOBAL) {
+        addToAllowList(command, scope === SCOPE_GLOBAL ? configPath() : projectConfigPath(ctx.cwd));
+        return;
+      }
+    }
     return {
       block: true,
-      reason:
-        `pi-rules gate: side-effect command requires explicit user agreement. ` +
-        `Ask the user first; repeat the call only after they confirm. Command: ${command}`,
+      reason: `pi-rules gate: blocked by the user in the confirmation menu. Command: ${command}`,
     };
   });
 }
