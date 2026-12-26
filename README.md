@@ -1,4 +1,4 @@
-# pi-rules
+# pi-leash
 
 Pi coding agent extension that keeps the agent honest about project rules.
 
@@ -12,7 +12,7 @@ Three independent features, each toggled in the config:
 
 ## Config
 
-`<agent dir>/extensions/pi-rules.json` (i.e. `~/.pi/agent/extensions/pi-rules.json`, or `%PI_CODING_AGENT_DIR%/extensions/pi-rules.json`), all optional, defaults shown:
+`<agent dir>/extensions/pi-leash.json` (i.e. `~/.pi/agent/extensions/pi-leash.json`, or `%PI_CODING_AGENT_DIR%/extensions/pi-leash.json`), all optional, defaults shown:
 
 ```json
 {
@@ -34,7 +34,7 @@ The file is re-read on change (mtime check), so toggling features does not requi
 ## Install
 
 ```sh
-pi install git:github.com/vrifmus/pi-rules
+pi install git:github.com/vrifmus/pi-leash
 ```
 
 ## License

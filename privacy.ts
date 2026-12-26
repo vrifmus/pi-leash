@@ -69,7 +69,7 @@ export function installPrivacyScan(pi: ExtensionAPI): void {
     return {
       block: true,
       reason:
-        `pi-rules private scan found private data in the diff that would be committed/pushed (values masked):\n` +
+        `pi-leash private scan found private data in the diff that would be committed/pushed (values masked):\n` +
         `${findings.join("\n")}\n` +
         `Mask or remove the private data, then repeat the command.`,
     };

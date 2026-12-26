@@ -51,14 +51,14 @@ let cache: CacheEntry | null = null;
 // Config lives next to the extension so the whole feature set stays in one place.
 export function configPath(): string {
   const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
-  return join(agentDir, "extensions", "pi-rules.json");
+  return join(agentDir, "extensions", "pi-leash.json");
 }
 
-// Project-local config next to the project's .pi directory. Allow-lists from
-// both scopes are unioned, so a project can widen the global gate without
+// Project-local config next to the project's .pi/agent directory. Allow-lists
+// from both scopes are unioned, so a project can widen the global gate without
 // rewriting the global file.
 export function projectConfigPath(cwd: string): string {
-  return join(cwd, CONFIG_DIR_NAME, "extensions", "pi-rules.json");
+  return join(cwd, CONFIG_DIR_NAME, "agent", "extensions", "pi-leash.json");
 }
 
 function mtimeOf(path: string): number {

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - 2026-12-26
+
+### Changed
+
+- Переименование pi-rules → pi-leash: имя пакета, репозиторий, файл конфига
+  `pi-leash.json`, сообщения gate/privacy.
+- Проектовый путь конфига: `<cwd>/.pi/agent/extensions/pi-leash.json`
+  (раньше `<cwd>/.pi/extensions/pi-rules.json`).
+
 ## [0.4.1] - 2026-12-26
 
 ### Fixed
@@ -20,5 +29,5 @@
   «Глобально», «Запретить». Состояние согласия больше не живёт между agent-run'ами.
 - gate: regex affirmative-слов стал кириллическим (`(?![A-Za-zА-Яа-яЁё0-9_])` вместо `\b`,
   который в JS считает word-символами только ASCII).
-- config: проектный allow-list (`<cwd>/.pi/extensions/pi-rules.json`) сливается с
+- config: проектный allow-list (`<cwd>/.pi/agent/extensions/pi-leash.json`) сливается с
   глобальным; кэш конфига по mtime обоих файлов.

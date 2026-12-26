@@ -51,14 +51,14 @@ export function installGate(pi: ExtensionAPI): void {
       return {
         block: true,
         reason:
-          `pi-rules gate: side-effect command requires explicit user agreement, ` +
+          `pi-leash gate: side-effect command requires explicit user agreement, ` +
           `but this run has no UI for a confirmation menu. Re-run it in the TUI, ` +
           `or add the command to gate.allow. Command: ${command}`,
       };
     }
 
     const choice = await ctx.ui.select(
-      `pi-rules gate: side-effect command\n\n  ${command}\n\nAllow?`,
+      `pi-leash gate: side-effect command\n\n  ${command}\n\nAllow?`,
       [MENU_ALLOW, MENU_ALLOWLIST, MENU_BLOCK],
       { blockedKind: "permission" },
     );
@@ -74,7 +74,7 @@ export function installGate(pi: ExtensionAPI): void {
     }
     return {
       block: true,
-      reason: `pi-rules gate: blocked by the user in the confirmation menu. Command: ${command}`,
+      reason: `pi-leash gate: blocked by the user in the confirmation menu. Command: ${command}`,
     };
   });
 }
