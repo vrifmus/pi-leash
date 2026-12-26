@@ -2,12 +2,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { configPath, getConfig, projectConfigPath } from "./config.ts";
+import { showMenu } from "./menu.ts";
 
 const MENU_ALLOW = "Разрешить";
 const MENU_ALLOWLIST = "Добавить в allow-лист…";
 const MENU_BLOCK = "Запретить";
 const SCOPE_PROJECT = "Для проекта";
 const SCOPE_GLOBAL = "Глобально";
+const SCOPE_CANCEL = "Отмена";
 
 function normalize(command: string): string {
   return command.trim().replace(/\s+/g, " ");
@@ -57,15 +59,25 @@ export function installGate(pi: ExtensionAPI): void {
       };
     }
 
-    const choice = await ctx.ui.select(
-      `pi-leash gate: side-effect command\n\n  ${command}\n\nAllow?`,
-      [MENU_ALLOW, MENU_ALLOWLIST, MENU_BLOCK],
-      { blockedKind: "permission" },
-    );
+    const choice = await showMenu(ctx, {
+      title: "pi-leash gate: side-effect command",
+      text: command,
+      actions: [
+        { value: MENU_ALLOW, label: MENU_ALLOW },
+        { value: MENU_ALLOWLIST, label: MENU_ALLOWLIST },
+        { value: MENU_BLOCK, label: MENU_BLOCK },
+      ],
+    });
     if (choice === MENU_ALLOW) return;
     if (choice === MENU_ALLOWLIST) {
-      const scope = await ctx.ui.select("Add this pattern to gate.allow:", [SCOPE_PROJECT, SCOPE_GLOBAL], {
-        blockedKind: "permission",
+      const scope = await showMenu(ctx, {
+        title: "pi-leash: add this pattern to gate.allow",
+        text: command,
+        actions: [
+          { value: SCOPE_PROJECT, label: SCOPE_PROJECT },
+          { value: SCOPE_GLOBAL, label: SCOPE_GLOBAL },
+          { value: SCOPE_CANCEL, label: SCOPE_CANCEL },
+        ],
       });
       if (scope === SCOPE_PROJECT || scope === SCOPE_GLOBAL) {
         addToAllowList(command, scope === SCOPE_GLOBAL ? configPath() : projectConfigPath(ctx.cwd));
