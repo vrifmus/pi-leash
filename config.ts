@@ -6,12 +6,15 @@ import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 export interface GateConfig {
   enabled: boolean;
   block: string[];
+  blockDisabled: string[];
   allow: string[];
+  allowDisabled: string[];
 }
 
 export interface PrivacyConfig {
   enabled: boolean;
   patterns: string[];
+  patternsDisabled: string[];
 }
 
 export interface RulesConfig {
@@ -36,8 +39,8 @@ const DEFAULT_PATTERNS = ["C:\\Users\\", "/home/", "@gmail.com", "ghp_", "sk-"];
 
 const DEFAULTS: RulesConfig = {
   reminder: true,
-  gate: { enabled: true, block: DEFAULT_BLOCK, allow: [] },
-  privacy: { enabled: true, patterns: DEFAULT_PATTERNS },
+  gate: { enabled: true, block: DEFAULT_BLOCK, blockDisabled: [], allow: [], allowDisabled: [] },
+  privacy: { enabled: true, patterns: DEFAULT_PATTERNS, patternsDisabled: [] },
 };
 
 interface CacheEntry {
@@ -96,15 +99,34 @@ export function getConfig(cwd?: string): RulesConfig {
       gate: { ...config.gate, ...global.gate },
       privacy: { ...config.privacy, ...global.privacy },
     };
+    // Temporarily disabled patterns (checkboxes in /leash) stay in the config
+    // but stop matching.
+    config.gate.block = config.gate.block.filter((pattern) => !config.gate.blockDisabled.includes(pattern));
+    config.gate.allow = config.gate.allow.filter((pattern) => !config.gate.allowDisabled.includes(pattern));
+    config.privacy.patterns = config.privacy.patterns.filter((pattern) => !config.privacy.patternsDisabled.includes(pattern));
   }
   const project = projectPath ? readConfigFile(projectPath) : null;
   if (project) {
     const allow = [...config.gate.allow, ...(project.gate?.allow ?? [])];
+    const allowDisabled = [...config.gate.allowDisabled, ...(project.gate?.allowDisabled ?? [])];
+    const patternsDisabled = [...config.privacy.patternsDisabled, ...(project.privacy?.patternsDisabled ?? [])];
     config = {
       ...config,
       ...project,
-      gate: { ...config.gate, ...project.gate, allow: [...new Set(allow)] },
-      privacy: { ...config.privacy, ...project.privacy },
+      gate: {
+        ...config.gate,
+        ...project.gate,
+        allow: [...new Set(allow)].filter((pattern) => !allowDisabled.includes(pattern)),
+        allowDisabled,
+      },
+      privacy: {
+        ...config.privacy,
+        ...project.privacy,
+        patterns: [...(project.privacy?.patterns ?? config.privacy.patterns)].filter(
+          (pattern) => !patternsDisabled.includes(pattern),
+        ),
+        patternsDisabled,
+      },
     };
   }
   cache = { globalMtime, projectMtime, config };

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Context } from "@earendil-works/pi-ai";
 import { configPath, getConfig, projectConfigPath } from "./config.ts";
 import { showMenu } from "./menu.ts";
 
@@ -18,6 +19,144 @@ function normalize(command: string): string {
 function matches(command: string, patterns: string[]): boolean {
   const lower = command.toLowerCase();
   return patterns.some((pattern) => lower.includes(pattern.toLowerCase()));
+}
+
+// Short human-readable answer to "what does this command actually do?".
+// The gate already told the user that a block pattern fired; the description
+// names the side effect itself. Chained commands (&&, ;, |, newlines) are
+// described action by action.
+const CANNED: [string, string][] = [
+  ["git commit", "Создаёт коммит: сохраняет подготовленные изменения в истории репозитория"],
+  ["git push", "Отправляет коммиты текущей ветки в удалённый репозиторий"],
+  ["npm i", "Устанавливает зависимости проекта из package.json в node_modules"],
+  ["npm install", "Устанавливает зависимости проекта из package.json в node_modules"],
+  ["npm uninstall", "Удаляет зависимость из package.json и node_modules"],
+  ["winget install", "Устанавливает приложение через пакетный менеджер winget"],
+  ["winget uninstall", "Удаляет приложение через winget"],
+  ["rm -rf", "Рекурсивно удаляет файлы и каталоги без возможности отмены"],
+  ["rm -r", "Рекурсивно удаляет файлы и каталоги без возможности отмены"],
+];
+
+function splitSegments(command: string): string[] {
+  return command
+    .split(/&&|\|\||;|\n|\|/)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+}
+
+function segmentDescription(segment: string): string {
+  const lower = segment.toLowerCase();
+  for (const [pattern, description] of CANNED) {
+    if (lower.includes(pattern)) return description;
+  }
+  const parts = segment.trim().split(/\s+/);
+  const bin = parts[0] ?? segment;
+  const sub = parts[1] && !parts[1].startsWith("-") ? ` ${parts[1]}` : "";
+  const rest = segment.slice(bin.length + sub.length).trim();
+  const args = rest.length > 60 ? `${rest.slice(0, 60)}…` : rest;
+  return args ? `Запускает ${bin}${sub} с аргументами: ${args}` : `Запускает ${bin}${sub}`;
+}
+
+// Heuristic fallback: no model, no UI model access or generation timeout.
+function describeByHand(command: string): string {
+  const segments = splitSegments(command);
+  if (segments.length === 0) return "Команда оболочки с побочными эффектами";
+  if (segments.length === 1) return `${segmentDescription(segments[0])}.`;
+  return `${segments.map(segmentDescription).join("; ")}.`;
+}
+
+const DESCRIPTION_TIMEOUT_MS = 6000;
+const DESCRIPTION_MAX_CHARS = 240;
+
+// The description follows the conversation language: recent user messages
+// decide between Russian and English scripts.
+function detectChatLanguage(ctx: ExtensionContext): "русском" | "английском" {
+  try {
+    const entries = ctx.sessionManager.getEntries() as Array<Record<string, unknown>>;
+    const texts: string[] = [];
+    for (let i = entries.length - 1; i >= 0 && texts.length < 8; i -= 1) {
+      const message = entries[i]?.message as { role?: string; content?: unknown } | undefined;
+      if (message?.role !== "user") continue;
+      const content = message.content;
+      const text =
+        typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content
+                .filter((block) => block !== null && typeof block === "object" && (block as { type?: string }).type === "text")
+                .map((block) => (block as { text?: string }).text ?? "")
+                .join(" ")
+            : "";
+      if (text.trim()) texts.push(text);
+    }
+    const joined = texts.join(" ");
+    const cyrillic = (joined.match(/[А-Яа-яЁё]/g) ?? []).length;
+    const latin = (joined.match(/[A-Za-z]/g) ?? []).length;
+    return cyrillic >= latin ? "русском" : "английском";
+  } catch {
+    return "русском";
+  }
+}
+
+function systemPromptFor(language: string): string {
+  return (
+    `Ты пишешь краткое описание bash-команды для меню подтверждения pi-leash. ` +
+    `Ответь на ${language} языке одним-двумя предложениями обычным текстом без markdown ` +
+    `(без **, *, бэктиков, заголовков и дефисных списков): что конкретно делает команда ` +
+    `и какие у неё побочные эффекты. Если в команде несколько действий (цепочка через &&, ;, |), ` +
+    `кратко перечисли их в одном предложении. Не более 240 символов, без вступительных слов.`
+  );
+}
+
+// Strips residual markdown so the menu shows plain text.
+function sanitizeDescription(text: string): string {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("description timeout")), ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+// Prefers a model-generated description (long chains included); falls back to
+// the heuristic when there is no model or generation is slow.
+async function describeCommand(command: string, ctx: ExtensionContext): Promise<string> {
+  const model = ctx.model;
+  const registry = ctx.modelRegistry;
+  if (model === undefined || registry === undefined) return describeByHand(command);
+  const context: Context = {
+    messages: [
+      { role: "system", content: systemPromptFor(detectChatLanguage(ctx)) },
+      { role: "user", content: command },
+    ],
+  };
+  try {
+    const message = await withTimeout(registry.complete(model, context), DESCRIPTION_TIMEOUT_MS);
+    const blocks = Array.isArray(message.content) ? message.content : [];
+    const text = blocks
+      .filter((block) => block.type === "text" && typeof block.text === "string")
+      .map((block) => block.text)
+      .join(" ")
+      .trim()
+      .replace(/\s+/g, " ");
+    const clean = sanitizeDescription(text);
+    if (clean.length === 0) return describeByHand(command);
+    return clean.length > DESCRIPTION_MAX_CHARS ? `${clean.slice(0, DESCRIPTION_MAX_CHARS - 1)}…` : clean;
+  } catch {
+    return describeByHand(command);
+  }
 }
 
 // Appends the command to gate.allow in the chosen config file, preserving the
@@ -59,9 +198,13 @@ export function installGate(pi: ExtensionAPI): void {
       };
     }
 
+    // What the command actually does; the command itself stays on one line
+    // until expanded with Space.
+    const description = await describeCommand(command, ctx);
     const choice = await showMenu(ctx, {
       title: "pi-leash gate: side-effect command",
-      text: command,
+      text: description,
+      collapsible: command,
       actions: [
         { value: MENU_ALLOW, label: MENU_ALLOW },
         { value: MENU_ALLOWLIST, label: MENU_ALLOWLIST },
@@ -72,7 +215,7 @@ export function installGate(pi: ExtensionAPI): void {
     if (choice === MENU_ALLOWLIST) {
       const scope = await showMenu(ctx, {
         title: "pi-leash: add this pattern to gate.allow",
-        text: command,
+        collapsible: command,
         actions: [
           { value: SCOPE_PROJECT, label: SCOPE_PROJECT },
           { value: SCOPE_GLOBAL, label: SCOPE_GLOBAL },
