@@ -1,6 +1,6 @@
 {
   "name": "pi-leash",
-  "version": "0.7.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": "Pi coding agent extension: re-checks project instructions (AGENTS.md) before every turn; permission gate planned",
@@ -20,5 +20,8 @@
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
+  },
+  "scripts": {
+    "test": "node test/menu.test.mjs"
   }
 }
