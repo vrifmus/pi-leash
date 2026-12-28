@@ -49,20 +49,54 @@ function segmentDescription(segment: string): string {
   for (const [pattern, description] of CANNED) {
     if (lower.includes(pattern)) return description;
   }
+  // Purpose-oriented wording: what the tool is used for, never a dump of its
+  // arguments.
   const parts = segment.trim().split(/\s+/);
-  const bin = parts[0] ?? segment;
-  const sub = parts[1] && !parts[1].startsWith("-") ? ` ${parts[1]}` : "";
-  const rest = segment.slice(bin.length + sub.length).trim();
-  const args = rest.length > 60 ? `${rest.slice(0, 60)}…` : rest;
-  return args ? `Запускает ${bin}${sub} с аргументами: ${args}` : `Запускает ${bin}${sub}`;
+  const bin = (parts[0] ?? segment).replace(/^.*[\/\\]/, "");
+  const sub = parts[1] && !parts[1].startsWith("-") ? parts[1] : "";
+  switch (bin) {
+    case "cd":
+      return "переходит в рабочий каталог";
+    case "node":
+      return segment.includes("node -e") || segment.includes(" -e ")
+        ? "выполняет встроенный JavaScript-код"
+        : "выполняет JavaScript-код через node";
+    case "npm":
+      return "управляет пакетами npm";
+    case "git":
+      return sub ? `выполняет команду git (${sub})` : "выполняет команду git";
+    case "head":
+      return "оставляет начало вывода";
+    case "tail":
+      return "оставляет конец вывода";
+    case "grep":
+      return "отбирает строки по шаблону";
+    case "sleep":
+      return "ожидает заданное время";
+    case "mkdir":
+      return "создаёт каталоги";
+    case "rm":
+      return "удаляет файлы или каталоги";
+    default:
+      return `выполняет ${bin}`;
+  }
 }
 
 // Heuristic fallback: no model, no UI model access or generation timeout.
 function describeByHand(command: string): string {
   const segments = splitSegments(command);
   if (segments.length === 0) return "Команда оболочки с побочными эффектами";
-  if (segments.length === 1) return `${segmentDescription(segments[0])}.`;
-  return `${segments.map(segmentDescription).join("; ")}.`;
+  // Repeated technical steps collapse into a single clause, and long chains
+  // stop listing auxiliary steps.
+  const descriptions: string[] = [];
+  for (const segment of segments) {
+    const description = segmentDescription(segment);
+    if (!descriptions.includes(description)) descriptions.push(description);
+  }
+  const shown = descriptions.slice(0, 5);
+  const suffix = descriptions.length > shown.length ? " и другие вспомогательные шаги" : "";
+  const joined = shown.join("; ");
+  return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}${suffix}.`;
 }
 
 const DESCRIPTION_TIMEOUT_MS = 6000;
@@ -102,9 +136,11 @@ function systemPromptFor(language: string): string {
   return (
     `Ты пишешь краткое описание bash-команды для меню подтверждения pi-leash. ` +
     `Ответь на ${language} языке одним-двумя предложениями обычным текстом без markdown ` +
-    `(без **, *, бэктиков, заголовков и дефисных списков): что конкретно делает команда ` +
-    `и какие у неё побочные эффекты. Если в команде несколько действий (цепочка через &&, ;, |), ` +
-    `кратко перечисли их в одном предложении. Не более 240 символов, без вступительных слов.`
+    `(без **, *, бэктиков, заголовков и дефисных списков). Объясни цель команды: что она ` +
+    `делает и зачем это нужно; упомяни побочные эффекты. Не перечисляй каждый технический ` +
+    `шаг и не приводи аргументы; для длинных цепочек (&&, ;, |) — одна-две фразы о ` +
+    `совокупном результате. Не описывай вероятный результат выполнения, ошибки или ` +
+    `поведение оболочки: только намерение команды. Не более 240 символов, без вступительных слов.`
   );
 }
 
@@ -113,7 +149,7 @@ function sanitizeDescription(text: string): string {
   return text
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\*([^*]+)\*/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
+    .replace(/`{1,3}/g, "")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/^\s*[-*]\s+/gm, "• ")
     .replace(/\s+/g, " ")
@@ -215,6 +251,7 @@ export function installGate(pi: ExtensionAPI): void {
     if (choice === MENU_ALLOWLIST) {
       const scope = await showMenu(ctx, {
         title: "pi-leash: add this pattern to gate.allow",
+        text: description,
         collapsible: command,
         actions: [
           { value: SCOPE_PROJECT, label: SCOPE_PROJECT },

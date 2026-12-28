@@ -191,6 +191,8 @@ for (const rows of [14, 16, 18, 22, 25]) {
   const body = bodyLines(view);
   const cmdLine = body.find((l) => l.includes("git commit -m") && l.includes("[Space]"));
   check(cmdLine !== undefined, "gate: command on one dim line with [Space] hint at its end");
+  const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
+  check(cmdLine !== undefined && plain(cmdLine).endsWith("… [Space]"), "gate: truncated command line uses the single-character ellipsis");
   const descIdx = body.findIndex((l) => l.includes("Создаёт коммит"));
   check(descIdx !== -1 && cmdLine !== undefined && body.indexOf(cmdLine) > descIdx, "gate: description above the command");
   check(view.some((l) => l.includes("Space Toggle")) && !view.some((l) => l.includes("PgUp/PgDn Scroll")), "gate: no scroll hint without overflow");
@@ -201,6 +203,11 @@ for (const rows of [14, 16, 18, 22, 25]) {
   check(
     ebody.some((l) => l.includes("origin main")) && ebody.some((l) => l.includes("[Space]") && l.includes("Создаёт коммит")),
     "gate: Space swaps to command on top with dim description below",
+  );
+  const plainE = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
+  check(
+    ebody.some((l) => l.includes("Создаёт коммит") && plainE(l).endsWith("… [Space]")),
+    "gate: dim description line uses the single-character ellipsis",
   );
   inputCb("\x1b");
   const result = await gatePromise;
@@ -214,7 +221,8 @@ for (const rows of [14, 16, 18, 22, 25]) {
   const shortPromise = toolCall({ toolName: "bash", input: { command: "git commit -m t" } }, ctx);
   await tick();
   const collapsed = bodyLines(current.render(100));
-  check(collapsed.includes("git commit -m t [Space]"), "gate: fitting command shows the [Space] hint without truncation");
+  const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
+  check(collapsed.some((l) => stripAnsi(l) === "git commit -m t [Space]"), "gate: fitting command shows the [Space] hint without truncation");
   inputCb(" ");
   await tick();
   const commandOnly = bodyLines(current.render(100));
@@ -239,6 +247,23 @@ for (const rows of [14, 16, 18, 22, 25]) {
   check(joined.includes("Создаёт коммит"), "gate: chain description starts with the first action");
   inputCb("\x1b");
   await chainPromise;
+}
+
+// Unknown binaries get purpose wording, never an argument dump.
+{
+  lastRows = 22;
+  const nodePromise = toolCall(
+    { toolName: "bash", input: { command: "cd C:/proj && node -e 'console.log(1)' && git commit -m x && head -5 out.txt" } },
+    ctx,
+  );
+  await tick();
+  const joined = bodyLines(current.render(100)).join(" ").replace(/\s+/g, " ");
+  check(
+    joined.includes("выполняет встроенный JavaScript-код") && joined.includes("оставляет начало вывода") && !joined.includes("с аргументами"),
+    "gate: fallback describes purpose without argument dump",
+  );
+  inputCb("\x1b");
+  await nodePromise;
 }
 
 // The last action must stay reachable at every pane height: scroll to the end

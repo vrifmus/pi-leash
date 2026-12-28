@@ -182,7 +182,7 @@ export function showMenu<T extends string>(ctx: ExtensionContext, options: MenuO
           // underneath; swapped shows the full command in white with the
           // one-line dim description underneath. The [Space] hint sits at the
           // end of the lower line.
-          const descOneLine = text !== undefined ? truncateToWidth(text.replace(/\s+/g, " "), inner - 8) : undefined;
+          const descOneLine = text !== undefined ? truncateToWidth(text.replace(/\s+/g, " "), inner - 8, "…") : undefined;
           const descRows = collapsible === undefined ? wrapped.length : expanded ? (descOneLine !== undefined ? 1 : 0) : wrapped.length;
           // The scroll counter row is added to totalRows once overflow is known.
           totalRows = descRows + collapsibleRows + Number(hasContext) + noteLines.length + actionRowCount;
@@ -224,12 +224,14 @@ export function showMenu<T extends string>(ctx: ExtensionContext, options: MenuO
             for (const line of wrapped) items.push({ kind: "text", line });
           }
           if (collapsible !== undefined) {
+            // The bottom line stays dim; the [Space] marker inside it is white
+            // (default foreground) so the toggle stands out.
             if (expanded) {
               for (const line of collapsibleWrap) items.push({ kind: "text", line });
-              if (descOneLine !== undefined) items.push({ kind: "dim", line: `${descOneLine} [Space]` });
+              if (descOneLine !== undefined) items.push({ kind: "dim", line: `${descOneLine} \x1b[39m[Space]` });
             } else {
-              const cmd = collapsibleFits ? collapsibleOneLine : truncateToWidth(collapsibleOneLine, inner - 8);
-              items.push({ kind: "dim", line: `${cmd} [Space]` });
+              const cmd = collapsibleFits ? collapsibleOneLine : truncateToWidth(collapsibleOneLine, inner - 8, "…");
+              items.push({ kind: "dim", line: `${cmd} \x1b[39m[Space]` });
             }
           }
           if (overflow) {
